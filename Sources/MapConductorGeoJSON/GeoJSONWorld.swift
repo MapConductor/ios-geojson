@@ -58,6 +58,54 @@ enum GeoJSONWorld {
         return dx * dx + dy * dy
     }
 
+    /// 世界座標から元の型を作り直すのに要る分だけの、元ジオメトリの種類。
+    enum SourceGeometryKind {
+        case lineString
+        case geometryCollection
+        case other
+
+        init(_ geometry: GeoJSONGeometry) {
+            switch geometry {
+            case .lineString: self = .lineString
+            case .geometryCollection: self = .geometryCollection
+            default: self = .other
+            }
+        }
+    }
+
+    /// ``toWorldGeometry(_:)`` の逆。全フィーチャーに両方の座標を持たせずに、クリックされた
+    /// フィーチャーへジオメトリを返すために使う。入れ子のコレクションに入った面の集まりは
+    /// multiPolygon として返る。
+    static func fromWorldGeometry(_ world: WorldGeometry, kind: SourceGeometryKind? = nil) -> GeoJSONGeometry {
+        func ring(_ points: [WorldPoint]) -> [LonLat] {
+            points.map { LonLat(longitude: worldToLon($0.wx), latitude: worldToLat($0.wy)) }
+        }
+        switch world {
+        case .point(let wx, let wy):
+            return .point(longitude: worldToLon(wx), latitude: worldToLat(wy))
+        case .points(let points):
+            return .multiPoint(points: ring(points))
+        case .line(let rings):
+            if kind == .lineString || (kind == nil && rings.count == 1) {
+                return .lineString(coordinates: rings.first.map(ring) ?? [])
+            }
+            return .multiLineString(lines: rings.map(ring))
+        case .polygon(let rings):
+            return .polygon(rings: rings.map(ring))
+        case .collection(let parts):
+            if kind != .geometryCollection, !parts.isEmpty {
+                let polygons: [[[LonLat]]] = parts.compactMap {
+                    if case .polygon(let rings) = $0 { return rings.map(ring) }
+                    return nil
+                }
+                if polygons.count == parts.count { return .multiPolygon(polygons: polygons) }
+            }
+            return .geometryCollection(geometries: parts.map { fromWorldGeometry($0) })
+        case .empty:
+            return .empty
+        }
+    }
+
     static func toWorldGeometry(_ geometry: GeoJSONGeometry) -> WorldGeometry {
         switch geometry {
         case .point(let lon, let lat):

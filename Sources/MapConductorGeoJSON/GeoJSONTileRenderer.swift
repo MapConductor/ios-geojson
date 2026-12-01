@@ -156,10 +156,23 @@ public final class GeoJSONTileRenderer: TileProvider {
             let feature = state.features[idx]
             guard feature.bounds.intersects(wx - tol, wy - tol, wx + tol, wy + tol) else { continue }
             if let hit = GeoJSONHitTester.hitTestGeometry(
-                wx: wx, wy: wy, geometry: feature.worldGeometry, lineTolSq: lineTolSq, pointTolSq: pointTolSq
+                wx: wx, wy: wy, geometry: feature.worldGeometry, lineTolSq: lineTolSq, pointTolSq: pointTolSq,
+                filled: feature.filled
             ) {
+                // 描画用には緯度経度を捨てているので、当たった 1 件にだけ世界座標から作り直して渡す。
+                let source = feature.source
+                let clicked = GeoJSONFeature(
+                    id: source.id,
+                    geometry: GeoJSONWorld.fromWorldGeometry(feature.worldGeometry, kind: feature.sourceGeometryKind),
+                    properties: source.properties,
+                    strokeColor: source.strokeColor,
+                    fillColor: source.fillColor,
+                    strokeWidth: source.strokeWidth,
+                    pointRadius: source.pointRadius,
+                    visible: source.visible
+                )
                 return GeoJSONHitTestResult(
-                    feature: feature.source,
+                    feature: clicked,
                     position: GeoPoint.fromLongLat(
                         longitude: GeoJSONWorld.worldToLon(hit.wx),
                         latitude: GeoJSONWorld.worldToLat(hit.wy)
