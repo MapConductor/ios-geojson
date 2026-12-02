@@ -58,6 +58,12 @@ private struct GeoJSONStateUpdater: View {
             hasher.combine(feature.id)
             hasher.combine(feature.geometry)
             hasher.combine(feature.visible)
+            // The per-feature style too: recolouring a feature changes nothing
+            // else about it, and without these the layer kept the old colours.
+            hasher.combine(feature.strokeColor)
+            hasher.combine(feature.fillColor)
+            hasher.combine(feature.strokeWidth)
+            hasher.combine(feature.pointRadius)
             result = result &* 31 &+ Int32(truncatingIfNeeded: hasher.finalize())
         }
         return Int(result)
