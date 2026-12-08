@@ -14,16 +14,22 @@ struct GeometryHit {
 /// 点・線・面で判定が違う:
 /// - 点と線は**許容距離**で拾う。1px の線をピクセル単位で当てるのは無理なので、
 ///   世界座標での余裕を持たせる。
-/// - 面は内外判定（交差数の偶奇）。穴の中は当たりにしない。
+/// - 面は内外判定（交差数の偶奇）。穴の中は当たりにしない。許容距離を指定したときの
+///   扱いは ``hitTestGeometry(wx:wy:geometry:lineTolSq:pointTolSq:filled:)`` を参照。
 ///
 /// android-sdk / react-sdk の同名ファイルと同じ判定。
 enum GeoJSONHitTester {
+    /// `filled`: 面が見える塗りで描かれている。塗りのある面は内側のどこでも当たり、
+    /// 許容距離が指定されていれば輪郭の近くでも当たる。塗りのない面（輪郭だけ）は
+    /// 許容距離が指定されたとき輪郭の近くだけで当たる。境界線の内側をクリックしたら
+    /// 下にあるものへ届くようにするため。
     static func hitTestGeometry(
         wx: Double,
         wy: Double,
         geometry: WorldGeometry,
         lineTolSq: Double? = nil,
-        pointTolSq: Double? = nil
+        pointTolSq: Double? = nil,
+        filled: Bool = false
     ) -> GeometryHit? {
         let effectivePointTolSq = pointTolSq ?? GeoJSONDefaults.hitPointSq
         switch geometry {
@@ -42,19 +48,20 @@ enum GeoJSONHitTester {
         case .line(let rings):
             return hitTestRings(wx: wx, wy: wy, rings: rings, lineTolSq: lineTolSq)
         case .polygon(let rings):
-            // lineTolSq が指定されたときは「輪郭に近いか」を見る（線として扱う）。
-            if lineTolSq != nil {
-                return hitTestRings(wx: wx, wy: wy, rings: rings, lineTolSq: lineTolSq)
+            let inside: Bool = {
+                guard let exterior = rings.first, pointInRing(wx: wx, wy: wy, ring: exterior) else { return false }
+                return !rings.dropFirst().contains { pointInRing(wx: wx, wy: wy, ring: $0) }
+            }()
+            if lineTolSq == nil || (filled && inside) {
+                return inside ? GeometryHit(wx: wx, wy: wy, distanceSq: 0) : nil
             }
-            guard let exterior = rings.first, pointInRing(wx: wx, wy: wy, ring: exterior) else { return nil }
-            return !rings.dropFirst().contains { pointInRing(wx: wx, wy: wy, ring: $0) }
-                ? GeometryHit(wx: wx, wy: wy, distanceSq: 0)
-                : nil
+            // 許容距離が指定されたときは「輪郭に近いか」も見る（線として扱う）。
+            return hitTestRings(wx: wx, wy: wy, rings: rings, lineTolSq: lineTolSq)
         case .collection(let parts):
             var best: GeometryHit?
             for part in parts {
                 if let hit = hitTestGeometry(
-                    wx: wx, wy: wy, geometry: part, lineTolSq: lineTolSq, pointTolSq: pointTolSq
+                    wx: wx, wy: wy, geometry: part, lineTolSq: lineTolSq, pointTolSq: pointTolSq, filled: filled
                 ), best == nil || hit.distanceSq < best!.distanceSq {
                     best = hit
                 }
